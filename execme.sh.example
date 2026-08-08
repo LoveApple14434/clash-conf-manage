@@ -1,9 +1,18 @@
 #!/bin/bash
+# 唯一需要按环境修改的地方：托管生成文件的 Web 根目录（对应 .env 里的 PUBLIC_BASE_URL）
+WEB_ROOT=/var/www/clash-conf
+
+# 项目根目录自动取脚本所在目录，无需修改
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
 echo "===== $(date "+%Y-%m-%d %H:%M:%S") 开始执行 ====="
 set -a
-source /home/ubuntu/clash-conf-manage/.env
+source "$SCRIPT_DIR/.env"
 set +a
-/usr/bin/python /home/ubuntu/clash-conf-manage/clash_bundle.py
-rm -rf /var/www/clash-conf/dist
-cp -r /home/ubuntu/clash-conf-manage/dist /var/www/clash-conf/
+/usr/bin/python "$SCRIPT_DIR/clash_bundle.py"
+mkdir -p "$WEB_ROOT"
+# 同步 dist 内容到 WEB_ROOT（源和目的都带尾斜杠 = 复制内容而非目录本身，--delete 会清掉多余旧文件）
+rsync -a --delete "$SCRIPT_DIR/dist/" "$WEB_ROOT/"
+# 若服务器没有 rsync，可换成下面这行：
+# rm -rf "$WEB_ROOT"/* && cp -r "$SCRIPT_DIR/dist/." "$WEB_ROOT/"
 echo "===== $(date "+%Y-%m-%d %H:%M:%S") 执行完成 ====="
