@@ -19,3 +19,7 @@ __pycache__/
 .vscode/
 
 custom-rules.txt
+execme.sh
+
+#log files
+logs

@@ -1,0 +1,9 @@
+#!/bin/bash
+echo "===== $(date "+%Y-%m-%d %H:%M:%S") 开始执行 ====="
+set -a
+source /home/ubuntu/clash-conf-manage/.env
+set +a
+/usr/bin/python /home/ubuntu/clash-conf-manage/clash_bundle.py
+rm -rf /var/www/clash-conf/dist
+cp -r /home/ubuntu/clash-conf-manage/dist /var/www/clash-conf/
+echo "===== $(date "+%Y-%m-%d %H:%M:%S") 执行完成 ====="
