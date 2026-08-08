@@ -49,7 +49,7 @@ chmod +x execme.sh
 
 项目目录由脚本自动推断（脚本所在目录即项目根目录），**无需修改**；你只需要改脚本顶部的 `WEB_ROOT` 一个变量：
 
-- `WEB_ROOT=/var/www/clash-conf`：托管生成文件的 Web 根目录（对应 `.env` 里的 `PUBLIC_BASE_URL`）
+- `WEB_ROOT=/var/www/clash-config`：托管生成文件的 Web 根目录（对应 `.env` 里的 `PUBLIC_BASE_URL`）。建议让目录名和 URL 前缀一致（这里都是 `clash-config`）
 
 执行：
 
@@ -57,7 +57,17 @@ chmod +x execme.sh
 ./execme.sh
 ```
 
-脚本会依次完成：读取 `.env` 导出环境变量 → 运行 `clash_bundle.py` → 把 `dist/` 的内容同步到 `$WEB_ROOT` 下（文件会直接落在 `/var/www/clash-conf/managed.yaml` 这一层，**不会**多套一个 `dist/` 子目录），这样 nginx 的 `root` 直接指向 `$WEB_ROOT` 即可。
+脚本会依次完成：读取 `.env` 导出环境变量 → 运行 `clash_bundle.py` → 把 `dist/` 的内容同步到 `$WEB_ROOT` 下（文件会直接落在 `/var/www/clash-config/managed.yaml` 这一层，**不会**多套一个 `dist/` 子目录）。
+
+> 目录名和 URL 前缀一致时，nginx 不需要 `alias`，用 `root` 即可：
+> ```nginx
+> location /clash-config/ {
+>     root /var/www;               # 注意是 /var/www，不是 /var/www/clash-config
+>     try_files $uri =404;
+>     add_header Cache-Control "public, max-age=300";
+>     add_header Content-Type "text/plain; charset=utf-8";
+> }
+> ```
 
 > 如果服务器上没有 `rsync`，把脚本里那行 `rsync -a --delete ...` 换成：
 > ```bash

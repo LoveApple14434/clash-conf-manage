@@ -1,6 +1,7 @@
 #!/bin/bash
 # 唯一需要按环境修改的地方：托管生成文件的 Web 根目录（对应 .env 里的 PUBLIC_BASE_URL）
-WEB_ROOT=/var/www/clash-conf
+# 建议让目录名和 nginx 的 URL 前缀一致（例如都叫 clash-config），这样 nginx 用 root 即可直接映射
+WEB_ROOT=/var/www/clash-config
 
 # 项目根目录自动取脚本所在目录，无需修改
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
