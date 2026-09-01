@@ -68,7 +68,7 @@ chmod +x execme.sh
 >     try_files $uri =404;
 >     # Subscription-Userinfo 是动态值，由 execme.sh 生成的 include 片段注入（见下方说明）
 >     include /etc/nginx/clash-subscription-userinfo.conf;
->     add_header Subscription-Userinfo $subscription_userinfo;
+>     add_header Subscription-Userinfo $Subscription_Userinfo;
 >     add_header Content-Type "application/yaml; charset=utf-8";
 >     add_header Cache-Control "no-store, no-cache, must-revalidate";
 > }
