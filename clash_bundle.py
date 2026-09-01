@@ -30,6 +30,7 @@ DEFAULT_PROXY_RULE_PROVIDER_NAME = "source-proxy"
 DEFAULT_CUSTOM_DIRECT_RULE_PROVIDER_NAME = "custom-direct"
 DEFAULT_CUSTOM_PROXY_RULE_PROVIDER_NAME = "custom-proxy"
 DEFAULT_ENV_FILE = Path(".env")
+DEFAULT_USERINFO_CONF_NAME = "subscription-userinfo.conf"
 
 
 @dataclass(frozen=True)
@@ -42,11 +43,14 @@ class BuildInputs:
     env_file: Path
 
 
-def fetch_text(url: str) -> str:
+def fetch_text(url: str) -> tuple[str, str | None]:
+    """Fetch a URL and return (body text, Subscription-Userinfo header value or None)."""
     request = Request(url, headers={"User-Agent": "Mozilla/5.0 clash-bundle/2.0"})
     with urlopen(request, timeout=30) as response:
         charset = response.headers.get_content_charset() or "utf-8"
-        return response.read().decode(charset, errors="replace")
+        body = response.read().decode(charset, errors="replace")
+        userinfo = response.headers.get("Subscription-Userinfo")
+        return body, userinfo
 
 
 def load_yaml(text: str) -> dict[str, Any]:
@@ -302,7 +306,7 @@ def build_managed_config(source_config: dict[str, Any], public_base_url: str, ti
 
 
 def build_files(inputs: BuildInputs) -> Path:
-    source_text = fetch_text(inputs.source_url)
+    source_text, subscription_userinfo = fetch_text(inputs.source_url)
     source_config = load_yaml(source_text)
     proxies = source_config.get("proxies", [])
     rules = source_config.get("rules", [])
@@ -359,11 +363,19 @@ def build_files(inputs: BuildInputs) -> Path:
     write_text(output_dir / "source-rules-direct.yaml", dump_yaml(build_rule_provider_file(source_direct_rules)))
     write_text(output_dir / "source-rules-proxy.yaml", dump_yaml(build_rule_provider_file(source_proxy_rules)))
 
+    if subscription_userinfo:
+        write_text(output_dir / "subscription-userinfo.txt", subscription_userinfo.strip() + "\n")
+
+    # 生成 nginx include 片段：把动态的 Subscription-Userinfo 暴露为变量，供托管配置时注入响应头
+    escaped_userinfo = (subscription_userinfo or "").replace("\\", "\\\\").replace('"', '\\"')
+    write_text(output_dir / DEFAULT_USERINFO_CONF_NAME, f'set $Subscription_Userinfo "{escaped_userinfo}";\n')
+
     summary = {
         "source_url": inputs.source_url,
         "public_base_url": inputs.public_base_url,
         "env_file": str(inputs.env_file),
         "generated_at": timestamp,
+        "subscription_userinfo": subscription_userinfo,
         "managed_file": str(output_dir / inputs.managed_name),
         "proxy_count": len(proxies) if isinstance(proxies, list) else 0,
         "source_direct_rule_count": len(source_direct_rules),

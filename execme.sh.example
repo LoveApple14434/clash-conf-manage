@@ -14,6 +14,10 @@ set +a
 mkdir -p "$WEB_ROOT"
 # 同步 dist 内容到 WEB_ROOT（源和目的都带尾斜杠 = 复制内容而非目录本身，--delete 会清掉多余旧文件）
 rsync -a --delete "$SCRIPT_DIR/dist/" "$WEB_ROOT/"
+# 把 Subscription-Userinfo 动态值写入 nginx include 片段并重载（需 root 权限；路径可用 NGINX_USERINFO_CONF 覆盖）
+NGINX_USERINFO_CONF="${NGINX_USERINFO_CONF:-/etc/nginx/clash-subscription-userinfo.conf}"
+cp "$SCRIPT_DIR/dist/subscription-userinfo.conf" "$NGINX_USERINFO_CONF"
+nginx -s reload
 # 若服务器没有 rsync，可换成下面这行：
 # rm -rf "$WEB_ROOT"/* && cp -r "$SCRIPT_DIR/dist/." "$WEB_ROOT/"
 echo "===== $(date "+%Y-%m-%d %H:%M:%S") 执行完成 ====="

@@ -14,6 +14,8 @@
 - `dist/source-rules-proxy.yaml`：从原始订阅拆出的代理规则明细
 - `dist/custom-rules.txt`：你自己的自定义规则源文件
 - `dist/base.yaml`：从原始订阅中保留下来的基础配置
+- `dist/subscription-userinfo.txt`：从订阅响应头 `Subscription-Userinfo` 提取的流量/到期等信息（仅在服务端返回该头部时生成）
+- `dist/subscription-userinfo.conf`：供 nginx 注入 `Subscription-Userinfo` 响应头的 include 片段（由 `execme.sh` 部署到 nginx 并重载）
 - `dist/build-info.json`：本次生成的摘要信息
 
 ## 用法
@@ -62,12 +64,19 @@ chmod +x execme.sh
 > 目录名和 URL 前缀一致时，nginx 不需要 `alias`，用 `root` 即可：
 > ```nginx
 > location /clash-config/ {
->     root /var/www;               # 注意是 /var/www，不是 /var/www/clash-config
+>     root /var/www;                       # 注意是 /var/www，不是 /var/www/clash-config
 >     try_files $uri =404;
->     add_header Cache-Control "public, max-age=300";
->     add_header Content-Type "text/plain; charset=utf-8";
+>     # Subscription-Userinfo 是动态值，由 execme.sh 生成的 include 片段注入（见下方说明）
+>     include /etc/nginx/clash-subscription-userinfo.conf;
+>     add_header Subscription-Userinfo $subscription_userinfo;
+>     add_header Content-Type "application/yaml; charset=utf-8";
+>     add_header Cache-Control "no-store, no-cache, must-revalidate";
 > }
 > ```
+>
+> `Subscription-Userinfo` 的值每次构建都会变化，无法写死在配置里，所以 `clash_bundle.py` 会额外生成 `dist/subscription-userinfo.conf`（内容形如 `set $subscription_userinfo "upload=...; download=...; ...";`），`execme.sh` 会把它复制到上面的 `include` 路径并执行 `nginx -s reload`。若手动部署，请保证该文件存在于 nginx 服务器上，或删除对应的 `include` 行。
+>
+> 注意：`Content-Type: application/yaml` 会作用于 `/clash-config/` 下所有文件（包括 `build-info.json` 等），如只需对订阅文件生效，可拆分更细的 `location`。
 
 > 如果服务器上没有 `rsync`，把脚本里那行 `rsync -a --delete ...` 换成：
 > ```bash
