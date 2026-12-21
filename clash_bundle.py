@@ -429,6 +429,24 @@ def build_managed_config(source_config: dict[str, Any], public_base_url: str, ti
     return managed_config
 
 
+def parse_rule_provider_payload(text: str) -> list[str]:
+    """Normalize a remote rule-provider body into a payload list."""
+    stripped = text.strip()
+    if stripped.startswith("payload:"):
+        try:
+            data = yaml.safe_load(stripped)
+            if isinstance(data, dict) and isinstance(data.get("payload"), list):
+                return [str(item) for item in data["payload"]]
+        except yaml.YAMLError:
+            pass
+    payload: list[str] = []
+    for line in stripped.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        payload.append(line)
+    return payload
+
 def build_files(inputs: BuildInputs) -> Path:
     source_text, subscription_userinfo = fetch_text(inputs.source_url)
     source_config = load_source_config(source_text)
@@ -458,6 +476,29 @@ def build_files(inputs: BuildInputs) -> Path:
     output_dir.mkdir(parents=True, exist_ok=True)
 
     managed_config = build_managed_config(source_config, inputs.public_base_url.rstrip("/"), timestamp)
+
+    source_providers = source_config.get("rule-providers")
+    if isinstance(source_providers, dict):
+        base = inputs.public_base_url.rstrip("/")
+        for provider_name, provider_spec in source_providers.items():
+            if not isinstance(provider_spec, dict):
+                continue
+            provider_url = str(provider_spec.get("url", ""))
+            if not provider_url.startswith(("http://", "https://")):
+                continue
+            if provider_url.startswith(base + "/"):
+                continue
+            try:
+                provider_text, _ = fetch_text(provider_url)
+            except Exception:
+                continue
+            payload = parse_rule_provider_payload(provider_text)
+            local_name = f"ext-{provider_name}"
+            write_text(ruleset_dir / f"{local_name}.yaml", dump_yaml(build_rule_provider_file(payload)))
+            managed_spec = managed_config.get("rule-providers", {}).get(provider_name)
+            if isinstance(managed_spec, dict):
+                managed_spec["url"] = f"{base}/ruleset/{local_name}.yaml"
+                managed_spec["path"] = f"./ruleset/{local_name}.yaml"
 
     managed_rules = managed_config["rules"]
     managed_rules.extend(passthrough_rules)
