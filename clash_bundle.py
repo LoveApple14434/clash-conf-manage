@@ -20,7 +20,6 @@ from urllib.request import Request, urlopen
 import yaml
 
 
-DEFAULT_SOURCE_URL = "https://fc-sub.yuritele.com/link/6984e0aacb26accf?clash=1"
 DEFAULT_OUTPUT_DIR = Path("dist")
 DEFAULT_CUSTOM_RULES = Path("custom-rules.txt")
 DEFAULT_MANAGED_NAME = "managed.yaml"
@@ -234,7 +233,7 @@ def build_managed_config(source_config: dict[str, Any], public_base_url: str, ti
         proxy_provider_name: {
             "type": "http",
             "url": f"{public_base_url}/proxy-providers/{proxy_provider_name}.yaml",
-            "interval": 60,
+            "interval": 3600,
             "path": f"./proxy-providers/{proxy_provider_name}.yaml",
             "health-check": {
                 "enable": True,
@@ -339,10 +338,11 @@ def build_files(inputs: BuildInputs) -> Path:
     managed_rules.extend(passthrough_rules)
     managed_rules.extend(
         [
-            f"RULE-SET,{DEFAULT_DIRECT_RULE_PROVIDER_NAME},DIRECT",
+            # custom 规则优先于 source，避免被上游的 DIRECT 规则抢先命中
             f"RULE-SET,{DEFAULT_CUSTOM_DIRECT_RULE_PROVIDER_NAME},DIRECT",
-            f"RULE-SET,{DEFAULT_PROXY_RULE_PROVIDER_NAME},PROXY",
             f"RULE-SET,{DEFAULT_CUSTOM_PROXY_RULE_PROVIDER_NAME},PROXY",
+            f"RULE-SET,{DEFAULT_DIRECT_RULE_PROVIDER_NAME},DIRECT",
+            f"RULE-SET,{DEFAULT_PROXY_RULE_PROVIDER_NAME},PROXY",
             "GEOIP,CN,DIRECT",
             "MATCH,DIRECT",
         ]
