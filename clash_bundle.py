@@ -9,12 +9,14 @@ files that can be hosted alongside the main subscription.
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import os
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qs, unquote, urlparse
 from urllib.request import Request, urlopen
 
 import yaml
@@ -44,12 +46,117 @@ class BuildInputs:
 
 def fetch_text(url: str) -> tuple[str, str | None]:
     """Fetch a URL and return (body text, Subscription-Userinfo header value or None)."""
-    request = Request(url, headers={"User-Agent": "Mozilla/5.0 clash-bundle/2.0"})
+    request = Request(url, headers={"User-Agent": "clash-verge"})
     with urlopen(request, timeout=30) as response:
         charset = response.headers.get_content_charset() or "utf-8"
         body = response.read().decode(charset, errors="replace")
         userinfo = response.headers.get("Subscription-Userinfo")
         return body, userinfo
+
+
+
+def redact_source_url(url: str) -> str:
+    """Return scheme://host only, dropping path/query tokens before publishing."""
+    try:
+        parsed = urlparse(url)
+    except ValueError:
+        return "REDACTED"
+    if not parsed.scheme or not parsed.hostname:
+        return "REDACTED"
+    return f"{parsed.scheme}://{parsed.hostname}"
+
+
+def decode_subscription_payload(text: str) -> str | None:
+    """Decode a base64 subscription body into plain share-link lines, if applicable."""
+    stripped = "".join(text.split())
+    if not stripped or "://" in stripped:
+        return None
+    padded = stripped + "=" * (-len(stripped) % 4)
+    try:
+        raw = base64.urlsafe_b64decode(padded.replace("+", "-").replace("/", "_"))
+        decoded = raw.decode("utf-8", errors="replace")
+    except Exception:
+        return None
+    if "://" not in decoded:
+        return None
+    return decoded
+
+
+def parse_vless_link(line: str) -> dict[str, Any] | None:
+    """Convert a vless:// share link into a Clash/mihomo proxy mapping."""
+    try:
+        parsed = urlparse(line)
+    except ValueError:
+        return None
+    if parsed.scheme != "vless" or not parsed.hostname or parsed.port is None or not parsed.username:
+        return None
+    query = {key: values[0] for key, values in parse_qs(parsed.query).items()}
+    name = unquote(parsed.fragment).strip() or f"{parsed.hostname}:{parsed.port}"
+    proxy: dict[str, Any] = {
+        "name": name,
+        "type": "vless",
+        "server": parsed.hostname,
+        "port": parsed.port,
+        "uuid": unquote(parsed.username),
+        "udp": True,
+    }
+    security = query.get("security", "")
+    if security in {"tls", "reality"}:
+        proxy["tls"] = True
+    sni = query.get("sni") or query.get("servername")
+    if sni:
+        proxy["servername"] = sni
+    fingerprint = query.get("fp")
+    if fingerprint:
+        proxy["client-fingerprint"] = fingerprint
+    flow = query.get("flow")
+    if flow:
+        proxy["flow"] = flow
+    if security == "reality":
+        proxy["reality-opts"] = {
+            "public-key": query.get("pbk", ""),
+            "short-id": query.get("sid", ""),
+        }
+    network = query.get("type") or "tcp"
+    proxy["network"] = network
+    if network == "ws":
+        ws_opts: dict[str, Any] = {"path": unquote(query.get("path", "/"))}
+        host = query.get("host")
+        if host:
+            ws_opts["headers"] = {"Host": host}
+        proxy["ws-opts"] = ws_opts
+    elif network == "grpc":
+        service = query.get("serviceName")
+        if service:
+            proxy["grpc-opts"] = {"grpc-service-name": service}
+    return proxy
+
+
+def parse_subscription_links(text: str) -> list[dict[str, Any]]:
+    """Parse a plain or base64 share-link subscription into Clash proxies."""
+    decoded = decode_subscription_payload(text) or text
+    proxies: list[dict[str, Any]] = []
+    for raw_line in decoded.splitlines():
+        line = raw_line.strip()
+        if line.startswith("vless://"):
+            proxy = parse_vless_link(line)
+            if proxy:
+                proxies.append(proxy)
+    return proxies
+
+
+def load_source_config(text: str) -> dict[str, Any]:
+    """Load a Clash YAML config, falling back to share-link subscription parsing."""
+    try:
+        data = yaml.safe_load(text)
+    except yaml.YAMLError:
+        data = None
+    if isinstance(data, dict):
+        return data
+    proxies = parse_subscription_links(text)
+    if proxies:
+        return {"proxies": proxies, "rules": []}
+    raise ValueError("The source subscription is neither a Clash YAML mapping nor a base64 share-link list.")
 
 
 def load_yaml(text: str) -> dict[str, Any]:
@@ -306,7 +413,7 @@ def build_managed_config(source_config: dict[str, Any], public_base_url: str, ti
 
 def build_files(inputs: BuildInputs) -> Path:
     source_text, subscription_userinfo = fetch_text(inputs.source_url)
-    source_config = load_yaml(source_text)
+    source_config = load_source_config(source_text)
     proxies = source_config.get("proxies", [])
     rules = source_config.get("rules", [])
     custom_rules = read_custom_rules(inputs.custom_rules_path)
@@ -348,7 +455,7 @@ def build_files(inputs: BuildInputs) -> Path:
         ]
     )
 
-    write_text(output_dir / inputs.managed_name, "#!MANAGED-CONFIG\n" + f"# Generated from: {inputs.source_url}\n" + f"# Generated at: {timestamp}\n" + dump_yaml(managed_config))
+    write_text(output_dir / inputs.managed_name, "#!MANAGED-CONFIG\n" + f"# Generated from: {redact_source_url(inputs.source_url)}\n" + f"# Generated at: {timestamp}\n" + dump_yaml(managed_config))
     write_text(proxy_provider_dir / f"{DEFAULT_PROXY_PROVIDER_NAME}.yaml", dump_yaml(build_proxy_provider_file(proxies if isinstance(proxies, list) else [])))
     write_text(ruleset_dir / f"{DEFAULT_DIRECT_RULE_PROVIDER_NAME}.yaml", dump_yaml(build_rule_provider_file(source_direct_rules)))
     write_text(ruleset_dir / f"{DEFAULT_PROXY_RULE_PROVIDER_NAME}.yaml", dump_yaml(build_rule_provider_file(source_proxy_rules)))
@@ -371,7 +478,7 @@ def build_files(inputs: BuildInputs) -> Path:
     write_text(output_dir / DEFAULT_USERINFO_CONF_NAME, f'set $Subscription_Userinfo "{escaped_userinfo}";\n')
 
     summary = {
-        "source_url": inputs.source_url,
+        "source_url": redact_source_url(inputs.source_url),
         "public_base_url": inputs.public_base_url,
         "env_file": str(inputs.env_file),
         "generated_at": timestamp,
