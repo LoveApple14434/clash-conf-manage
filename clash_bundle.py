@@ -19,7 +19,7 @@ from urllib.request import Request, urlopen
 
 import yaml
 
-
+DEFAULT_SOURCE_URL = ""
 DEFAULT_OUTPUT_DIR = Path("dist")
 DEFAULT_CUSTOM_RULES = Path("custom-rules.txt")
 DEFAULT_MANAGED_NAME = "managed.yaml"
