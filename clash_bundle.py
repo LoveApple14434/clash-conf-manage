@@ -413,6 +413,13 @@ def build_managed_config(source_config: dict[str, Any], public_base_url: str, ti
             "interval": 300,
         },
     }
+    source_rule_providers = source_config.get("rule-providers")
+    if isinstance(source_rule_providers, dict):
+        for provider_name, provider_spec in source_rule_providers.items():
+            if provider_name in managed_config["rule-providers"] or not isinstance(provider_spec, dict):
+                continue
+            managed_config["rule-providers"][provider_name] = provider_spec
+
     managed_config["rules"] = [
         "IP-CIDR,127.0.0.0/8,DIRECT",
         "IP-CIDR,172.16.0.0/12,DIRECT",
