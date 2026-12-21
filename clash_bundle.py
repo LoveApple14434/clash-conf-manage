@@ -321,23 +321,12 @@ def build_rule_provider_file(payload_rules: list[str]) -> dict[str, list[str]]:
     return {"payload": payload_rules}
 
 
-def normalize_managed_base_config(config: dict[str, Any]) -> dict[str, Any]:
-    """Keep base settings, coerce dns.nameserver-policy lists to comma-joined strings."""
-    base = {key: value for key, value in config.items() if key not in {"proxies", "proxy-groups", "rules"}}
-    dns = base.get("dns")
-    if isinstance(dns, dict):
-        policy = dns.get("nameserver-policy")
-        if isinstance(policy, dict) and any(isinstance(v, list) for v in policy.values()):
-            normalized_dns = dict(dns)
-            normalized_dns["nameserver-policy"] = {
-                str(key): (",".join(str(item) for item in value) if isinstance(value, list) else value)
-                for key, value in policy.items()
-            }
-            base["dns"] = normalized_dns
-    return base
-
 def build_managed_config(source_config: dict[str, Any], public_base_url: str, timestamp: str) -> dict[str, Any]:
-    base_config = normalize_managed_base_config(source_config)
+    base_config = {
+        key: value
+        for key, value in source_config.items()
+        if key not in {"proxies", "proxy-groups", "rules"}
+    }
 
     proxy_provider_name = DEFAULT_PROXY_PROVIDER_NAME
     direct_rule_provider_name = DEFAULT_DIRECT_RULE_PROVIDER_NAME
